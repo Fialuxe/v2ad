@@ -1,0 +1,22 @@
+# 14 日たっても閉じていない不具合があると赤くなる。README の印と、管理者へのメールで放置に気づくため
+name: stalled-bugs
+on:
+  schedule:
+    - cron: "0 0 * * 1"
+  issues:
+    types: [opened, closed, reopened, labeled, unlabeled]
+  workflow_dispatch:
+permissions:
+  issues: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          list=$(gh issue list --state open --label bug --search "created:<$(date -u -d '14 days ago' +%F) sort:created-asc" --limit 100 --json number,title,createdAt --jq '.[] | "- #\(.number) \(.title)（\(.createdAt[:10])）"')
+          if [ -z "$list" ]; then echo "14 日を過ぎた不具合はありません" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          { echo "14 日を過ぎた不具合"; echo; echo "$list"; } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 1

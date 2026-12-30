@@ -1,0 +1,43 @@
+# push のたびにテストとビルドをし、v0.1.0 のようなタグを付けたら配布物を下書きリリースに載せる
+name: build
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Zig 0.17.1
+        run: |
+          Invoke-WebRequest https://ziglang.org/download/0.17.1/zig-x86_64-windows-0.17.1.zip -OutFile $env:RUNNER_TEMP\zig.zip
+          if ((Get-FileHash $env:RUNNER_TEMP\zig.zip).Hash -ne "b03f477a1943673e02aca0f570e8030dffd536ce1f45cbc4d3326ec31159562e") { throw "Zig のハッシュが違います" }
+          Expand-Archive $env:RUNNER_TEMP\zig.zip $env:RUNNER_TEMP\zig
+      - run: .\build.ps1 -Zig "$env:RUNNER_TEMP\zig\zig-x86_64-windows-0.17.1\zig.exe"
+        shell: powershell
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ReceiveCheck
+          path: build/ReceiveCheck.au2pkg.zip
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ReceiveCheck
+      - name: 下書きリリース
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $hash = (Get-FileHash ReceiveCheck.au2pkg.zip).Hash.ToLower()
+          gh release create $env:GITHUB_REF_NAME ReceiveCheck.au2pkg.zip --repo $env:GITHUB_REPOSITORY --verify-tag --draft --generate-notes --notes "SHA-256: $hash"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
